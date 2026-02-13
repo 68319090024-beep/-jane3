@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเฝ้าระวังภัย IoT</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            background: white;
+            width: 100%;
+            max-width: 450px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            padding: 25px;
+            text-align: center;
+        }
+
+        h2 { color: #333; margin-top: 0; }
+
+        /* การ์ดแสดงสถานะหลัก */
+        .status-card {
+            padding: 20px;
+            border-radius: 15px;
+            color: white;
+            margin-bottom: 25px;
+            transition: all 0.3s;
+        }
+        .status-normal {
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+            box-shadow: 0 8px 20px rgba(46, 204, 113, 0.3);
+        }
+        .status-vib-alert {
+            background: linear-gradient(135deg, #e74c3c, #c0392b);
+            animation: shake 0.5s infinite;
+            box-shadow: 0 8px 20px rgba(231, 76, 60, 0.4);
+        }
+        .status-soil-alert {
+            background: linear-gradient(135deg, #e67e22, #d35400);
+            box-shadow: 0 8px 20px rgba(230, 126, 34, 0.4);
+        }
+
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(3px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(3px, 1px) rotate(-1deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(1px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+
+        .status-icon { font-size: 3rem; margin-bottom: 10px; }
+        .status-text { font-size: 1.5rem; font-weight: 600; display: block;}
+
+        /* Grid แสดงข้อมูลเซนเซอร์ */
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .sensor-box {
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 15px;
+            padding: 15px;
+        }
+        .sensor-box i { font-size: 1.5rem; margin-bottom: 5px; }
+        .sensor-value { font-size: 1.8rem; font-weight: bold; color: #2c3e50; margin: 5px 0; }
+        .sensor-label { font-size: 0.9rem; color: #7f8c8d; }
+        
+        .temp-color { color: #e74c3c; }
+        .soil-color { color: #3498db; }
+
+        /* ปุ่มควบคุม */
+        .btn-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .btn {
+            border: none;
+            padding: 15px;
+            border-radius: 12px;
+            font-family: 'Prompt', sans-serif;
+            font-size: 1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: transform 0.2s;
+        }
+        .btn:active { transform: scale(0.95); }
+
+        .btn-mute {
+            background-color: #f1c40f;
+            color: white;
+            box-shadow: 0 4px 10px rgba(241, 196, 15, 0.3);
+        }
+        
+        .btn-reset {
+            background-color: #34495e;
+            color: white;
+            box-shadow: 0 4px 10px rgba(52, 73, 94, 0.3);
+        }
+
+        #loading { font-size: 1.2rem; color: #666; margin-top: 50px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div id="loading">
+            <i class="fas fa-spinner fa-spin"></i> กำลังเชื่อมต่อระบบ...
+        </div>
+
+        <div id="mainContent" style="display: none;">
+            <h2>ระบบเฝ้าระวังภัย</h2>
+
+            <div id="statusCard" class="status-card status-normal">
+                <i id="statusIcon" class="fas fa-shield-alt status-icon"></i>
+                <span id="statusText" class="status-text">ปกติ</span>
+            </div>
+
+            <div class="sensor-grid">
+                <div class="sensor-box">
+                    <i class="fas fa-thermometer-half temp-color"></i>
+                    <div id="tempVal" class="sensor-value">--</div>
+                    <div class="sensor-label">อุณหภูมิ (°C)</div>
+                </div>
+                <div class="sensor-box">
+                    <i class="fas fa-water soil-color"></i>
+                    <div id="soilVal" class="sensor-value">--</div>
+                    <div class="sensor-label">ความชื้นดิน (%)</div>
+                </div>
+            </div>
+
+            <div class="btn-group">
+                <button class="btn btn-mute" onclick="muteAlarm()">
+                    <i class="fas fa-volume-mute"></i> ปิดเสียงเตือน
+                </button>
+                <button class="btn btn-reset" onclick="resetSystem()">
+                    <i class="fas fa-redo"></i> รีเซ็ตระบบใหม่
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. ตั้งค่า Firebase ---
+        const firebaseConfig = {
+            databaseURL: "https://kun16-95305-default-rtdb.firebaseio.com"
+        };
+        // เริ่มต้น Firebase
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const db = firebase.database();
+
+        // --- 2. อ่านข้อมูล Realtime ---
+        const monitorRef = db.ref("/Monitor");
+        
+        monitorRef.on("value", (snapshot) => {
+            const data = snapshot.val();
+            document.getElementById("loading").style.display = "none";
+            document.getElementById("mainContent").style.display = "block";
+
+            if (data) {
+                // อัปเดตตัวเลข
+                document.getElementById("tempVal").innerText = data.temp ? data.temp.toFixed(1) : "--";
+                document.getElementById("soilVal").innerText = data.soil_value ? data.soil_value : "--";
+
+                // ตรวจสอบสถานะเพื่อเปลี่ยนสีการ์ด
+                const statusCard = document.getElementById("statusCard");
+                const statusIcon = document.getElementById("statusIcon");
+                const statusText = document.getElementById("statusText");
+
+                // ลำดับความสำคัญ: สั่น (ร้ายแรงสุด) -> ดินแห้ง -> ปกติ
+                if (data.vibrate === true) {
+                    // กรณีพบการสั่น
+                    statusCard.className = "status-card status-vib-alert";
+                    statusIcon.className = "fas fa-house-damage status-icon";
+                    statusText.innerText = "พบการสั่นไหว!";
+                } 
+                else if (data.soil_alert === true) {
+                    // กรณีดินแห้ง
+                    statusCard.className = "status-card status-soil-alert";
+                    statusIcon.className = "fas fa-exclamation-circle status-icon";
+                    statusText.innerText = "ดินแห้งเกินเกณฑ์!";
+                } 
+                else {
+                    // ปกติ
+                    statusCard.className = "status-card status-normal";
+                    statusIcon.className = "fas fa-shield-alt status-icon";
+                    statusText.innerText = "สถานะปกติ";
+                }
+            }
+        });
+
+        // --- 3. ฟังก์ชันปุ่มกด ---
+
+        // ปุ่มปิดเสียง: สั่งปิดเฉพาะตัวแปรที่ทำให้เกิดเสียง (vibrate/soil_alert)
+        // แต่ยังเก็บสถานะ alert หลักไว้ (เพื่อให้รู้ว่าเคยมีเหตุการณ์) หรืออาจจะปิดเสียงไปเลย
+        function muteAlarm() {
+            monitorRef.update({
+                "vibrate": false,    // ปิด Trigger สั่น (เสียงดับ)
+                "soil_alert": false  // ปิด Trigger ดิน (เสียงดับ)
+            }).then(() => {
+                alert("สั่งปิดเสียงเรียบร้อย");
+            }).catch((error) => {
+                console.error("Error:", error);
+            });
+        }
+
+        // ปุ่มรีเซ็ต: ล้างค่าทุกอย่างให้ระบบเริ่มทำงานใหม่ (ปลดล็อก alertLocked ใน ESP)
+        function resetSystem() {
+            if(confirm("ยืนยันการรีเซ็ตระบบ?")) {
+                monitorRef.update({
+                    "alert": false,      // ปลดล็อกระบบ
+                    "vibrate": false,
+                    "soil_alert": false
+                }).then(() => {
+                    console.log("System Reset");
+                });
+            }
+        }
+    </script>
+</body>
+</html>
